@@ -10,8 +10,15 @@ hub.  Standard library only; tuned for CPython startup + throughput:
   interleaved ``[v, w, v, w, ...]`` per node, reusing the parsed int
   objects instead of allocating a tuple or packed int per edge; the
   degree <= 4 cases (chains, grids, sparse maps) are unrolled so no
-  zip iterator is created per popped node.
-* The heap holds packed ints ``(dist << 13) | node`` (node < 5000 < 8192)
+  zip iterator is created per popped node, and the general/dense
+  branch also unrolls degrees 5 and 6 (the average out-degree at the
+  5000-node / 25000-edge maximum).  The edge ints are read through an
+  ``islice`` view instead of a slice copy when the map is large and
+  near the start of the file; ``islice`` must skip the ints before
+  the map one by one, so later maps in a multi-map file keep the
+  slice copy (measured: unguarded ``islice`` is ~30% slower on the
+  20-map practice file, guarded it is ~2-4% faster on large maps).
+* The heap holds packed ints ``dist * 8192 + node`` (node < 5000 < 8192)
   when the heap is expected to be large, and plain ``(dist, node)``
   tuples for small/sparse maps where distances are large and pushes are
   few.  Small non-dense maps use tuple adjacency, which measured fastest
@@ -22,6 +29,7 @@ hub.  Standard library only; tuned for CPython startup + throughput:
 """
 
 from heapq import heapify, heappop, heappush
+from itertools import islice
 from os import listdir, makedirs
 
 INF = 10 ** 18
@@ -43,6 +51,12 @@ def solve(data):
         i += 3
         hubs = ints[i:i + s]
         i += s
+        if s > 1:
+            # A repeated hub must still count once; dedupe is cheap
+            # (s is small) and keeps the m == 0 / s == n shortcuts and
+            # the finalised-node count correct if hubs ever repeat.
+            hubs = list(set(hubs))
+            s = len(hubs)
         if m == 0:
             oappend(f"{s} 0")
             continue
@@ -51,7 +65,11 @@ def solve(data):
             oappend(f"{n} 0")
             continue
         adj = [[] for _ in range(n)]
-        it = iter(ints[i:i + 3 * m])
+        # islice avoids copying 3*m pointers but must skip i ints to
+        # reach this map, so only use it for a large map near the
+        # start of the file; otherwise the slice copy is cheaper.
+        it = islice(ints, i, i + 3 * m) if m >= 10000 and i <= 3 * m \
+            else iter(ints[i:i + 3 * m])
         i += 3 * m
         dist = [INF] * n
         for h in hubs:
@@ -184,62 +202,119 @@ def solve(data):
                     nd = d + lst[1]
                     if nd < dist[v]:
                         dist[v] = nd
-                        push(heap, (nd << 13) | v)
+                        push(heap, nd * 8192 + v)
                 elif len(lst) == 4:
                     v = lst[0]
                     nd = d + lst[1]
                     if nd < dist[v]:
                         dist[v] = nd
-                        push(heap, (nd << 13) | v)
+                        push(heap, nd * 8192 + v)
                     v = lst[2]
                     nd = d + lst[3]
                     if nd < dist[v]:
                         dist[v] = nd
-                        push(heap, (nd << 13) | v)
+                        push(heap, nd * 8192 + v)
                 elif len(lst) == 6:
                     v = lst[0]
                     nd = d + lst[1]
                     if nd < dist[v]:
                         dist[v] = nd
-                        push(heap, (nd << 13) | v)
+                        push(heap, nd * 8192 + v)
                     v = lst[2]
                     nd = d + lst[3]
                     if nd < dist[v]:
                         dist[v] = nd
-                        push(heap, (nd << 13) | v)
+                        push(heap, nd * 8192 + v)
                     v = lst[4]
                     nd = d + lst[5]
                     if nd < dist[v]:
                         dist[v] = nd
-                        push(heap, (nd << 13) | v)
+                        push(heap, nd * 8192 + v)
                 elif len(lst) == 8:
                     v = lst[0]
                     nd = d + lst[1]
                     if nd < dist[v]:
                         dist[v] = nd
-                        push(heap, (nd << 13) | v)
+                        push(heap, nd * 8192 + v)
                     v = lst[2]
                     nd = d + lst[3]
                     if nd < dist[v]:
                         dist[v] = nd
-                        push(heap, (nd << 13) | v)
+                        push(heap, nd * 8192 + v)
                     v = lst[4]
                     nd = d + lst[5]
                     if nd < dist[v]:
                         dist[v] = nd
-                        push(heap, (nd << 13) | v)
+                        push(heap, nd * 8192 + v)
                     v = lst[6]
                     nd = d + lst[7]
                     if nd < dist[v]:
                         dist[v] = nd
-                        push(heap, (nd << 13) | v)
+                        push(heap, nd * 8192 + v)
+                elif len(lst) == 10:
+                    v = lst[0]
+                    nd = d + lst[1]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
+                    v = lst[2]
+                    nd = d + lst[3]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
+                    v = lst[4]
+                    nd = d + lst[5]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
+                    v = lst[6]
+                    nd = d + lst[7]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
+                    v = lst[8]
+                    nd = d + lst[9]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
+                elif len(lst) == 12:
+                    v = lst[0]
+                    nd = d + lst[1]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
+                    v = lst[2]
+                    nd = d + lst[3]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
+                    v = lst[4]
+                    nd = d + lst[5]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
+                    v = lst[6]
+                    nd = d + lst[7]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
+                    v = lst[8]
+                    nd = d + lst[9]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
+                    v = lst[10]
+                    nd = d + lst[11]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, nd * 8192 + v)
                 else:
                     it2 = iter(lst)
                     for v, w in zip(it2, it2):
                         nd = d + w
                         if nd < dist[v]:
                             dist[v] = nd
-                            push(heap, (nd << 13) | v)
+                            push(heap, nd * 8192 + v)
         oappend(f"{cnt} {tot}")
     return "\n".join(out) + "\n"
 
